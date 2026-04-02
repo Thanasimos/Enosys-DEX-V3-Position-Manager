@@ -1143,7 +1143,7 @@ function renderCard(pos) {
         <span class="pair-name">${poolName}</span>
         <span class="pair-fee">${feeLbl}</span>
       </div>
-      <span class="pos-id" style="color:var(--muted)">#${pos.tokenId}</span>
+      <a class="pos-id" href="https://dex.enosys.global/liquidity/position/${pos.tokenId}" target="_blank" rel="noopener">#${pos.tokenId} ↗</a>
       <span class="status-badge ${statusCls}">
         <span class="status-dot"></span>${statusTxt}
       </span>
