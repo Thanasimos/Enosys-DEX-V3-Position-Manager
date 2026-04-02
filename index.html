@@ -708,6 +708,29 @@ const TOKEN_REGISTRY = [
   { ticker: 'USDX',       address: '0x4A771Cc1a39FDd8AA08B8EA51F7Fd412e73B3d2B', decimals: 18 },
 ]
 
+// ─── Fee Growth Math ──────────────────────────────────────────────────────────
+// Uniswap V3 pending fees for in-range positions require reconstructing
+// feeGrowthInside from global accumulators and per-tick data.
+// All arithmetic is uint256 — wrap via mod 2^256 like Solidity.
+
+const U256 = 1n << 256n
+const WFLR_ADDR = '0x1d80c49bbbcd1c0911346656b529df9e5c2f783d'  // lowercase
+
+function u256sub(a, b) {
+  const r = a - b
+  return r < 0n ? r + U256 : r
+}
+
+function calcFeeGrowthInside(fgGlobal, lowerFGO, upperFGO, tickLower, tickUpper, tickCurrent) {
+  const fgBelow = tickCurrent >= tickLower ? lowerFGO : u256sub(fgGlobal, lowerFGO)
+  const fgAbove = tickCurrent <  tickUpper ? upperFGO : u256sub(fgGlobal, upperFGO)
+  return u256sub(u256sub(fgGlobal, fgBelow), fgAbove)
+}
+
+function calcPendingFeeAmount(liquidity, fgiCurrent, fgiLast) {
+  return (liquidity * u256sub(fgiCurrent, fgiLast)) >> 128n
+}
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function getActiveRewardManager(pool) {
@@ -1019,9 +1042,11 @@ async function loadPositions() {
           }
         } catch { /* leave null */ }
 
-        const activeRM = getActiveRewardManager(pool)
-        const isNative = pool?.native === true
-        const hasRflr  = pool?.rflr  === true
+        const activeRM   = getActiveRewardManager(pool)
+        const isNative   = pool?.native === true
+        const hasRflr    = pool?.rflr  === true
+        // Fallback: also treat as native if either token is WFLR (catches registry misses)
+        const isWflrPool = p.token0.toLowerCase() === WFLR_ADDR || p.token1.toLowerCase() === WFLR_ADDR
 
         const tickLower   = Number(p.tickLower)
         const tickUpper   = Number(p.tickUpper)
@@ -1049,7 +1074,7 @@ async function loadPositions() {
           tokensOwed1: p.tokensOwed1,
           feeGrowthInside0LastX128: p.feeGrowthInside0LastX128,
           feeGrowthInside1LastX128: p.feeGrowthInside1LastX128,
-          isNative, hasRflr, activeRM,
+          isNative, isWflrPool, hasRflr, activeRM,
           isInRange, isActive,
           priceLower, priceUpper, priceCurrent,
           // rewards (filled by Phase 3)
@@ -1185,9 +1210,43 @@ async function loadRewards(pos) {
   const id      = tokenId.toString()
 
   try {
-    // For active positions fee growth math would be more accurate, but tokensOwed is a safe minimum
-    // and avoids the full feeGrowthGlobal + tick data recalculation.
-    pos.hasFees = pos.tokensOwed0 > 0n || pos.tokensOwed1 > 0n
+    // ── Fees ─────────────────────────────────────────────────────────────────
+    // Start with already-accrued tokensOwed, then add uncollected growth for
+    // in-range positions (requires fee growth math against pool + tick data).
+    let fees0 = pos.tokensOwed0
+    let fees1 = pos.tokensOwed1
+
+    if (pos.liquidity > 0n && pos.isInRange === true && pos.poolAddress) {
+      try {
+        const poolContract = new ethers.Contract(pos.poolAddress, V3_POOL_ABI, provider)
+        const [fg0, fg1, lowerTick, upperTick] = await Promise.all([
+          poolContract.feeGrowthGlobal0X128(),
+          poolContract.feeGrowthGlobal1X128(),
+          poolContract.ticks(pos.tickLower),
+          poolContract.ticks(pos.tickUpper),
+        ])
+        const fgi0 = calcFeeGrowthInside(
+          fg0, lowerTick.feeGrowthOutside0X128, upperTick.feeGrowthOutside0X128,
+          pos.tickLower, pos.tickUpper, pos.currentTick
+        )
+        const fgi1 = calcFeeGrowthInside(
+          fg1, lowerTick.feeGrowthOutside1X128, upperTick.feeGrowthOutside1X128,
+          pos.tickLower, pos.tickUpper, pos.currentTick
+        )
+        fees0 += calcPendingFeeAmount(pos.liquidity, fgi0, pos.feeGrowthInside0LastX128)
+        fees1 += calcPendingFeeAmount(pos.liquidity, fgi1, pos.feeGrowthInside1LastX128)
+      } catch (e) {
+        console.warn('fee growth calc failed for', id, e)
+      }
+    }
+
+    pos.pendingFees0 = fees0
+    pos.pendingFees1 = fees1
+    pos.hasFees = fees0 > 0n || fees1 > 0n
+
+    // ── Incentives / FTSO / FlareDrops ────────────────────────────────────────
+    // Use registry native flag OR fallback: either token is WFLR
+    const checkNative = pos.isNative || pos.isWflrPool
 
     const tasks = []
 
@@ -1209,7 +1268,7 @@ async function loadRewards(pos) {
       })())
     }
 
-    if (pos.isNative) {
+    if (checkNative) {
       tasks.push((async () => {
         try {
           const ftso = new ethers.Contract(CONTRACTS.FTSO_REWARD_REDISTRIBUTOR, FTSO_MONTHLY_ABI, provider)
@@ -1220,7 +1279,7 @@ async function loadRewards(pos) {
       })())
     }
 
-    if (pos.isNative && chainId === FLARE_CHAIN.chainId) {
+    if (checkNative && chainId === FLARE_CHAIN.chainId) {
       tasks.push((async () => {
         try {
           const monthly = new ethers.Contract(CONTRACTS.MONTHLY_REWARD_MANAGER, FTSO_MONTHLY_ABI, provider)
@@ -1260,9 +1319,11 @@ function updateCardRewards(pos) {
 
   const rows = []
 
-  // Fees row
-  const fee0 = fmt(pos.tokensOwed0, t0.decimals)
-  const fee1 = fmt(pos.tokensOwed1, t1.decimals)
+  // Fees row — use pendingFees (includes fee growth) if available, else tokensOwed
+  const fees0 = pos.pendingFees0 ?? pos.tokensOwed0
+  const fees1 = pos.pendingFees1 ?? pos.tokensOwed1
+  const fee0  = fmt(fees0, t0.decimals)
+  const fee1  = fmt(fees1, t1.decimals)
   const feeStr = pos.hasFees
     ? `${fee0} ${t0.ticker} + ${fee1} ${t1.ticker}`
     : `0 ${t0.ticker} + 0 ${t1.ticker}`
@@ -1275,8 +1336,9 @@ function updateCardRewards(pos) {
     rows.push(rewardRow('APS Incentives', iStr, pos.hasIncentives))
   }
 
-  // FTSO Delegation
-  if (pos.isNative) {
+  // FTSO Delegation + FlareDrops — show if registry says native OR WFLR is a token
+  const showNative = pos.isNative || pos.isWflrPool
+  if (showNative) {
     const dStr = pos.hasDelegation ? `${fmt(pos.delegationAmount, 18)} FLR` : '0 FLR'
     rows.push(rewardRow('FTSO Delegation', dStr, pos.hasDelegation))
 
@@ -1567,13 +1629,15 @@ async function refreshPosition(pos) {
     pos.tokensOwed0 = fresh.tokensOwed0
     pos.tokensOwed1 = fresh.tokensOwed1
     pos.liquidity   = fresh.liquidity
-    pos.hasFees     = fresh.tokensOwed0 > 0n || fresh.tokensOwed1 > 0n
-    pos.hasIncentives = false
-    pos.hasDelegation = false
-    pos.hasMonthly    = false
-    pos.incentiveAmount = 0n
+    pos.hasFees      = fresh.tokensOwed0 > 0n || fresh.tokensOwed1 > 0n
+    pos.pendingFees0 = undefined
+    pos.pendingFees1 = undefined
+    pos.hasIncentives  = false
+    pos.hasDelegation  = false
+    pos.hasMonthly     = false
+    pos.incentiveAmount  = 0n
     pos.delegationAmount = 0n
-    pos.monthlyAmount   = 0n
+    pos.monthlyAmount    = 0n
     await loadRewards(pos)
   } catch (err) {
     console.error('refreshPosition', err)
