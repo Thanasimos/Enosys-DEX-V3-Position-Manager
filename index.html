@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Enosys LP Position Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:         #0d0e12;
+    --surface:    #13151c;
+    --surface2:   #1a1d27;
+    --border:     rgba(255,255,255,0.07);
+    --border-h:   rgba(255,255,255,0.13);
+    --text:       #e8eaf0;
+    --muted:      #6b7183;
+    --accent:     #c8f542;
+    --accent2:    #8be0ff;
+    --danger:     #ff5e5e;
+    --warning:    #ffb347;
+    --success:    #4ade80;
+    --font-ui:    'Sora', sans-serif;
+    --font-num:   'IBM Plex Mono', monospace;
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    min-height: 100vh;
+    line-height: 1.5;
+  }
+
+  a { color: var(--accent2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* ── Layout ── */
+  .app { max-width: 860px; margin: 0 auto; padding: 0 16px 80px; }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px 0 20px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+    gap: 12px;
+  }
+  .header-left { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 32px; height: 32px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 700; color: #0d0e12;
+    flex-shrink: 0;
+  }
+  .header h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+  .header h1 span { color: var(--muted); font-weight: 400; }
+
+  /* ── Buttons ── */
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 13px; font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, opacity 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--border-h); background: #21253a; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-accent {
+    background: var(--accent); border-color: var(--accent);
+    color: #0d0e12; font-weight: 600;
+  }
+  .btn-accent:hover:not(:disabled) { background: #d6fc54; border-color: #d6fc54; }
+  .btn-danger {
+    background: rgba(255,94,94,0.12); border-color: rgba(255,94,94,0.3);
+    color: var(--danger);
+  }
+  .btn-danger:hover:not(:disabled) { background: rgba(255,94,94,0.2); border-color: rgba(255,94,94,0.5); }
+  .btn-sm { padding: 5px 12px; font-size: 12px; border-radius: 8px; }
+
+  /* ── Wallet button ── */
+  .wallet-btn {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 13px; font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .wallet-btn:hover { border-color: var(--border-h); background: #21253a; }
+  .wallet-btn.connected { border-color: rgba(74,222,128,0.3); }
+  .wallet-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--muted); flex-shrink: 0;
+  }
+  .wallet-dot.online { background: var(--success); box-shadow: 0 0 6px rgba(74,222,128,0.5); }
+  .wallet-addr { font-family: var(--font-num); font-size: 12px; }
+
+  /* ── Network banner ── */
+  .network-banner {
+    display: none;
+    align-items: center; justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: rgba(255,179,71,0.08);
+    border: 1px solid rgba(255,179,71,0.25);
+    color: var(--warning);
+    font-size: 13px;
+    margin-bottom: 20px;
+  }
+  .network-banner.show { display: flex; }
+  .network-banner-text { display: flex; align-items: center; gap: 8px; }
+
+  /* ── Filter bar ── */
+  .filter-bar {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .filter-bar-label { color: var(--muted); font-size: 12px; margin-right: 4px; }
+  .chip {
+    padding: 5px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: 12px; font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .chip:hover { border-color: var(--border-h); color: var(--text); }
+  .chip.active {
+    background: rgba(200,245,66,0.1);
+    border-color: rgba(200,245,66,0.35);
+    color: var(--accent);
+  }
+  .positions-count { margin-left: auto; color: var(--muted); font-size: 12px; font-family: var(--font-num); }
+
+  /* ── Empty / connect states ── */
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 12px; padding: 80px 20px;
+    color: var(--muted); text-align: center;
+  }
+  .empty-state .icon { font-size: 40px; opacity: 0.4; }
+  .empty-state p { font-size: 14px; max-width: 300px; line-height: 1.6; }
+
+  /* ── Position cards ── */
+  .positions-grid { display: flex; flex-direction: column; gap: 12px; }
+
+  .pos-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    transition: border-color 0.15s;
+  }
+  .pos-card:hover { border-color: var(--border-h); }
+  .pos-card.inactive { opacity: 0.75; }
+
+  .pos-card-header {
+    display: flex; align-items: center;
+    padding: 16px 20px 14px;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .pos-token-pair {
+    display: flex; align-items: center; gap: 6px;
+    flex: 1; min-width: 0;
+  }
+  .token-badges { display: flex; gap: -4px; }
+  .token-badge {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--surface2);
+    border: 2px solid var(--surface);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; font-weight: 700; color: var(--muted);
+    margin-left: -6px;
+    flex-shrink: 0;
+  }
+  .token-badge:first-child { margin-left: 0; }
+  .pair-name { font-size: 14px; font-weight: 600; }
+  .pair-fee {
+    font-size: 11px; font-family: var(--font-num);
+    color: var(--accent2);
+    background: rgba(139,224,255,0.1);
+    border: 1px solid rgba(139,224,255,0.15);
+    padding: 2px 7px; border-radius: 6px;
+  }
+  .pos-id { font-size: 11px; font-family: var(--font-num); color: var(--muted); }
+
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px; border-radius: 20px;
+    font-size: 11px; font-weight: 500; white-space: nowrap;
+  }
+  .status-badge.active {
+    background: rgba(74,222,128,0.1); color: var(--success);
+    border: 1px solid rgba(74,222,128,0.25);
+  }
+  .status-badge.inactive {
+    background: rgba(107,113,131,0.12); color: var(--muted);
+    border: 1px solid rgba(107,113,131,0.2);
+  }
+  .status-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+  .pos-card-body { padding: 14px 20px; }
+
+  /* Tick range row */
+  .tick-range {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 12px; font-size: 12px; color: var(--muted);
+    font-family: var(--font-num);
+  }
+  .tick-range .range-vals { display: flex; align-items: center; gap: 4px; }
+  .tick-range .arrow { color: var(--border-h); }
+  .tick-range .current-tag {
+    font-size: 11px; font-family: var(--font-ui);
+    color: var(--accent); background: rgba(200,245,66,0.08);
+    border: 1px solid rgba(200,245,66,0.2);
+    padding: 1px 7px; border-radius: 6px;
+  }
+  .tick-range .out-tag {
+    font-size: 11px; font-family: var(--font-ui);
+    color: var(--warning); background: rgba(255,179,71,0.08);
+    border: 1px solid rgba(255,179,71,0.2);
+    padding: 1px 7px; border-radius: 6px;
+  }
+
+  /* Reward rows */
+  .reward-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .reward-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px;
+    background: var(--surface2);
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    font-size: 12px; gap: 8px;
+  }
+  .reward-row-label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .reward-row-label .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--border-h);
+    flex-shrink: 0;
+  }
+  .reward-row-label .dot.has { background: var(--accent); }
+  .reward-row-amount {
+    font-family: var(--font-num); font-size: 12px;
+    color: var(--text);
+  }
+  .reward-row-amount.zero { color: var(--muted); }
+  .reward-row.rflr-row { border-style: dashed; }
+  .rflr-link { font-size: 11px; color: var(--accent2); }
+
+  /* Loading skeleton */
+  .skeleton {
+    background: linear-gradient(90deg, var(--surface2) 25%, #1f2335 50%, var(--surface2) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s infinite;
+    border-radius: 6px;
+  }
+  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+  /* Card actions row */
+  .pos-card-actions {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+    background: rgba(255,255,255,0.01);
+  }
+  .pos-card-actions .spacer { flex: 1; }
+  .warn-label { font-size: 11px; color: var(--warning); display: flex; align-items: center; gap: 4px; }
+
+  /* ── Modals ── */
+  .modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7);
+    backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1000; padding: 16px;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .modal-overlay.show { opacity: 1; pointer-events: all; }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border-h);
+    border-radius: 20px;
+    width: 100%; max-width: 440px;
+    padding: 24px;
+    transform: translateY(8px);
+    transition: transform 0.2s;
+  }
+  .modal-overlay.show .modal { transform: translateY(0); }
+  .modal-title {
+    font-size: 16px; font-weight: 600; margin-bottom: 4px;
+  }
+  .modal-subtitle { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+  .modal-section { margin-bottom: 16px; }
+  .modal-section-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+  .modal-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 0; border-bottom: 1px solid var(--border);
+    font-size: 13px; gap: 8px;
+  }
+  .modal-row:last-child { border-bottom: none; }
+  .modal-row-label { color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .modal-row-value { font-family: var(--font-num); font-size: 12px; }
+  .modal-actions { display: flex; gap: 8px; margin-top: 20px; }
+  .modal-actions .btn { flex: 1; justify-content: center; }
+  .modal-warn {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 12px 14px;
+    background: rgba(255,94,94,0.07);
+    border: 1px solid rgba(255,94,94,0.2);
+    border-radius: 10px; margin-bottom: 16px;
+    font-size: 12px; color: var(--danger); line-height: 1.5;
+  }
+  .tx-status { margin-top: 12px; }
+  .tx-step {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 0; font-size: 13px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tx-step:last-child { border-bottom: none; }
+  .tx-step-icon { width: 18px; text-align: center; flex-shrink: 0; }
+  .tx-step-label { flex: 1; }
+  .tx-step-state { font-size: 11px; font-family: var(--font-num); }
+  .tx-step-state.pending { color: var(--muted); }
+  .tx-step-state.sending { color: var(--accent2); }
+  .tx-step-state.done { color: var(--success); }
+  .tx-step-state.failed { color: var(--danger); }
+  .tx-step-state.skipped { color: var(--muted); }
+
+  /* ── Toast ── */
+  .toast-container {
+    position: fixed; top: 20px; right: 20px;
+    display: flex; flex-direction: column; gap: 8px;
+    z-index: 2000; pointer-events: none;
+  }
+  .toast {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 12px 16px;
+    background: var(--surface2);
+    border: 1px solid var(--border-h);
+    border-radius: 12px;
+    font-size: 13px; max-width: 340px;
+    pointer-events: all;
+    animation: toast-in 0.25s ease;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+  .toast.removing { animation: toast-out 0.25s ease forwards; }
+  .toast-icon { flex-shrink: 0; font-size: 15px; }
+  .toast-body { flex: 1; }
+  .toast-title { font-weight: 600; margin-bottom: 2px; }
+  .toast-msg { color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .toast-close {
+    background: none; border: none; color: var(--muted);
+    cursor: pointer; font-size: 16px; padding: 0; line-height: 1;
+    flex-shrink: 0;
+  }
+  .toast-close:hover { color: var(--text); }
+  @keyframes toast-in  { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
+  @keyframes toast-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(20px); } }
+
+  /* ── Spinner ── */
+  .spinner {
+    width: 16px; height: 16px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Responsive ── */
+  @media (max-width: 540px) {
+    .header h1 span { display: none; }
+    .pos-card-header { padding: 12px 14px 10px; }
+    .pos-card-body  { padding: 12px 14px; }
+    .pos-card-actions { padding: 10px 14px; }
+    .modal { padding: 20px 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- Network banner -->
+<div class="network-banner" id="networkBanner">
+  <div class="network-banner-text">
+    <span>⚠</span>
+    <span>Please switch to <strong>Flare Mainnet</strong> to use this app</span>
+  </div>
+  <button class="btn btn-sm" id="switchNetworkBtn">Switch Network</button>
+</div>
+
+<div class="app">
+  <header class="header">
+    <div class="header-left">
+      <div class="logo">E</div>
+      <h1>LP Positions <span>/ Enosys DEX V3</span></h1>
+    </div>
+    <button class="wallet-btn" id="walletBtn">
+      <span class="wallet-dot" id="walletDot"></span>
+      <span id="walletLabel">Connect Wallet</span>
+    </button>
+  </header>
+
+  <!-- Filter bar (hidden until connected) -->
+  <div class="filter-bar" id="filterBar" style="display:none">
+    <span class="filter-bar-label">Show</span>
+    <button class="chip active" data-filter="all">All</button>
+    <button class="chip" data-filter="active">Active</button>
+    <button class="chip" data-filter="inactive">Inactive</button>
+    <span class="positions-count" id="posCount"></span>
+  </div>
+
+  <!-- Main content area -->
+  <div id="mainContent">
+    <div class="empty-state" id="connectPrompt">
+      <div class="icon">◎</div>
+      <p>Connect your wallet to view and manage your Enosys DEX V3 LP positions</p>
+      <button class="btn btn-accent" id="connectBtn">Connect Wallet</button>
+    </div>
+    <div class="positions-grid" id="positionsGrid" style="display:none"></div>
+  </div>
+</div>
+
+<!-- Claim Modal -->
+<div class="modal-overlay" id="claimModal">
+  <div class="modal">
+    <div class="modal-title">Claim Rewards</div>
+    <div class="modal-subtitle" id="claimModalSubtitle"></div>
+    <div id="claimModalBody"></div>
+    <div class="modal-actions">
+      <button class="btn" id="claimModalCancel">Cancel</button>
+      <button class="btn btn-accent" id="claimModalConfirm">Claim All</button>
+    </div>
+  </div>
+</div>
+
+<!-- Burn Modal -->
+<div class="modal-overlay" id="burnModal">
+  <div class="modal">
+    <div class="modal-title">Burn Position</div>
+    <div class="modal-subtitle" id="burnModalSubtitle"></div>
+    <div class="modal-warn">
+      <span>⚠</span>
+      <span>This action is <strong>irreversible</strong>. The NFT will be permanently destroyed. Verify all balances are zero before proceeding.</span>
+    </div>
+    <div id="burnModalBody"></div>
+    <div class="modal-actions">
+      <button class="btn" id="burnModalCancel">Cancel</button>
+      <button class="btn btn-danger" id="burnModalConfirm">Burn Position</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict'
+
+// ─── Constants ───────────────────────────────────────────────────────────────
+
+const FLARE_CHAIN = {
+  chainId: 14,
+  chainIdHex: '0xe',
+  chainName: 'Flare Mainnet',
+  rpcUrl: 'https://rpc.rixty.flr.finance/ext/bc/C/rpc',
+  rpcFallback: 'https://flare-api.flare.network/ext/C/rpc',
+  nativeCurrency: { name: 'Flare', symbol: 'FLR', decimals: 18 },
+  blockExplorer: 'https://flare-explorer.flare.network',
+}
+
+const CONTRACTS = {
+  POSITION_MANAGER:          '0xD9770b1C7A6ccd33C75b5bcB1c0078f46bE46657',
+  FTSO_REWARD_REDISTRIBUTOR: '0x5a0BfF8Ff1AF1DF28619Fce57d07E3bBb7BAF3d7',
+  MONTHLY_REWARD_MANAGER:    '0xef514BCC4ab6226f5666a30d0c4672f00946e3dD',
+  EPOCH_MANAGER:             '0x389D610CBB52A2Da635a589013Ba542e807C74f7',
+  V3_FACTORY:                '0x17AA157AC8C54034381b840Cb8f6bf7Fc355f0de',
+}
+
+const MAX_UINT128            = 2n ** 128n - 1n
+const FEE_TIER_LABELS        = { 100: '0.01%', 500: '0.05%', 3000: '0.30%', 10000: '1.00%' }
+const RFLR_PORTAL_URL        = 'https://portal.flare.network'
+const EXPLORER_BASE          = 'https://flare-explorer.flare.network'
+const INCENTIVE_EPOCHS_CHECK = 80
+const INCENTIVE_EPOCHS_CLAIM = 10
+const INCENTIVE_GAS_CAP      = 8_000_000n
+
+// ─── ABIs ────────────────────────────────────────────────────────────────────
+
+const POSITION_MANAGER_ABI = [
+  'function balanceOf(address owner) view returns (uint256)',
+  'function tokenOfOwnerByIndex(address owner, uint256 index) view returns (uint256)',
+  'function positions(uint256 tokenId) view returns (uint96 nonce, address operator, address token0, address token1, uint24 fee, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)',
+  'function collect((uint256 tokenId, address recipient, uint128 amount0Max, uint128 amount1Max) params) returns (uint256 amount0, uint256 amount1)',
+  'function burn(uint256 tokenId)',
+  'function multicall(bytes[] calldata data) payable returns (bytes[] results)',
+]
+
+const REWARD_MANAGER_ABI = [
+  'function getUnclaimed(uint256[] nftIds, uint256 epochsToClaimCnt) view returns (uint256 totalReward)',
+  'function claim(uint256[] nftIds, uint256 epochsToClaimCnt, address recipient) returns (uint256)',
+  'function rewardToken() view returns (address)',
+]
+
+const FTSO_MONTHLY_ABI = [
+  'function getUnclaimed(uint256[] nftIds) view returns (uint256 totalReward)',
+  'function claim(uint256[] nftIds, address recipient) returns (uint256 totalReward)',
+]
+
+const V3_POOL_ABI = [
+  'function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint8 feeProtocol, bool unlocked)',
+  'function feeGrowthGlobal0X128() view returns (uint256)',
+  'function feeGrowthGlobal1X128() view returns (uint256)',
+  'function ticks(int24 tick) view returns (uint128 liquidityGross, int128 liquidityNet, uint256 feeGrowthOutside0X128, uint256 feeGrowthOutside1X128, int56 tickCumulativeOutside, uint160 secondsPerLiquidityOutsideX128, uint32 secondsOutside, bool initialized)',
+]
+
+const V3_FACTORY_ABI = [
+  'function getPool(address tokenA, address tokenB, uint24 fee) view returns (address pool)',
+]
+
+const ERC20_ABI = [
+  'function symbol() view returns (string)',
+  'function decimals() view returns (uint8)',
+]
+
+// ─── Reward Registry ──────────────────────────────────────────────────────────
+// Keyed by lowercase pool address. Pool addresses come from the V3 factory at
+// runtime, so any factory-created pool is displayable; only pools listed here
+// get reward metadata (rewardManagers, native, rflr).
+
+const REWARD_REGISTRY = {
+  // ── FXRP - stXRP ──────────────────────────────────────────────────────────
+  '0xa4ce7dafc6fb5aceedd0070620b72ab8f09b0770': { name: 'FXRP - stXRP',        rewardManagers: [],                                                                                                                        native: false, rflr: true  },
+  // ── CDP - USDT0 ───────────────────────────────────────────────────────────
+  '0x975f0369d31f1dd79abf057ad369ae7d5b9f6fb4': { name: 'CDP - USDT0',         rewardManagers: ['0xfeFf766dD2420D13dCCc3bAF15Fb0E69Dc163Db2','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: false, rflr: true  },
+  // ── FXRP - WFLR ───────────────────────────────────────────────────────────
+  '0xb4cb11a84cfbd8f6336dc9417ac45c1f8e5b59e7': { name: 'FXRP - WFLR',         rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: true,  rflr: true  },
+  // ── FXRP - HLN ────────────────────────────────────────────────────────────
+  '0x38c46a6753b4ecd8c8a6d7e1859448669259c533': { name: 'FXRP - HLN',           rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: false, rflr: false },
+  // ── FXRP - APS ────────────────────────────────────────────────────────────
+  '0x50aa2b9e933e08f829ee133288f761c76a4ccb5d': { name: 'FXRP - APS',           rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: false, rflr: false },
+  // ── FXRP - USDT0 ──────────────────────────────────────────────────────────
+  '0x686f53f0950ef193c887527ec027e6a574a4dbe1': { name: 'FXRP - USDT0',         rewardManagers: [],                                                                                                                        native: false, rflr: true  },
+  // ── HLN - USDT0 ───────────────────────────────────────────────────────────
+  '0xa7c9e7343bd8f1eb7000f25de5aeb52c6b78b1b7': { name: 'HLN - USDT0',          rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: false, rflr: true  },
+  // ── APS - USDT0 ───────────────────────────────────────────────────────────
+  '0x53da461898c40466e84ad6be7d53cdf360eeeaed': { name: 'APS - USDT0',          rewardManagers: ['0x32cfFdCc30EE0cC04c314550565035a7eB76DDDC','0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'], native: false, rflr: true  },
+  // ── HLN - WFLR ────────────────────────────────────────────────────────────
+  '0x3de8c22790549f323313d513df2a1cb30b28b9a4': { name: 'HLN - WFLR',           rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x67630b163d7ce9d10f002add4c7f80d859cfcc48': { name: 'HLN - WFLR',           rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x7666ab2482257578113194b9a5e9d3bd7dc759d9': { name: 'HLN - WFLR',           rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: true,  rflr: false },
+  '0x5e823faf1b9661b5bdd988a4cb0b269f2908f11d': { name: 'HLN - WFLR',           rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  // ── WFLR - USDT0 ──────────────────────────────────────────────────────────
+  '0x3c2a7b76795e58829faaa034486d417dd0155162': { name: 'WFLR - USDT0',         rewardManagers: [],                                                                                                                        native: true,  rflr: true  },
+  // ── USDC.E (SG) - USDT0 ───────────────────────────────────────────────────
+  '0xa4a4182219258c707253fdfd5c4aee2774c02c68': { name: 'USDC.E (SG) - USDT0',  rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  // ── USDT0 - USDX ──────────────────────────────────────────────────────────
+  '0x969439864989d07afa7cab546da46507d453ae1d': { name: 'USDT0 - USDX',         rewardManagers: [],                                                                                                                        native: true,  rflr: true  },
+  // ── sFLR - WFLR ───────────────────────────────────────────────────────────
+  '0x4f5df684a9177f612dfd3697a71b782020de1940': { name: 'sFLR - WFLR',          rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x25b4f3930934f0a3cbb885c624ecee75a2917144': { name: 'sFLR - WFLR',          rewardManagers: [],                                                                                                                        native: true,  rflr: true  },
+  '0x46ff03da3081e5976eeff542cdaa6453d2dd1286': { name: 'sFLR - WFLR',          rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: true,  rflr: false },
+  '0x71f62232d470f87ad8db616fb68b0a69b5a3b594': { name: 'sFLR - WFLR',          rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  // ── WFLR - APS ────────────────────────────────────────────────────────────
+  '0xe83c2f29357a4e0d01700f9cffbbc11d8412e79b': { name: 'WFLR - APS',           rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x0f750c12e0d89db35353eb89e64a25629751e31a': { name: 'WFLR - APS',           rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0xaff8e67248e81eb63941b7ef769758e42cef9189': { name: 'WFLR - APS',           rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: true,  rflr: false },
+  '0x04af25ef7aef113a5da24124f69dedb8a88e8656': { name: 'WFLR - APS',           rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  // ── WFLR - EUSDT ──────────────────────────────────────────────────────────
+  '0x144fe54c31443163b0f2b95de9eb25236f989f3d': { name: 'WFLR - EUSDT',         rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0xd0ff204b0bc91c45987568dbf12fa24445a93453': { name: 'WFLR - EUSDT',         rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0xcaa52e02504e6c637e307e0a3d9675e659016cd8': { name: 'WFLR - EUSDT',         rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: true,  rflr: false },
+  '0x67257323ab9c84ea47206632d01a9d859251139a': { name: 'WFLR - EUSDT',         rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  // ── WFLR - EETH ───────────────────────────────────────────────────────────
+  '0x60f0ff4ec745d15a6bf1c3ae22afea3acaee3a2d': { name: 'WFLR - EETH',          rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x1a1d635b9560c19d56a011f9427aed17bbc422f0': { name: 'WFLR - EETH',          rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x507ba799d81c8e7848fa4e0c966bf96a7e28b5cd': { name: 'WFLR - EETH',          rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: true,  rflr: false },
+  '0x9ed5c780d8eca10b2e0160b9cae97fc8173c7c3a': { name: 'WFLR - EETH',          rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  // ── WFLR - EQNT ───────────────────────────────────────────────────────────
+  '0x6511819066263f169966a205cb152fce566da54b': { name: 'WFLR - EQNT',          rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x56c6c74324ec898aeb7bcecc54fd16db90088c9f': { name: 'WFLR - EQNT',          rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0xe6fbab907141a578c51326c25300950a1c38b27c': { name: 'WFLR - EQNT',          rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: true,  rflr: false },
+  '0x07f40cf448c25b391fceb455a5cf93fd4e7fd082': { name: 'WFLR - EQNT',          rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  // ── HLN - APS ─────────────────────────────────────────────────────────────
+  '0x85e80e0c8f6969f458e37249d021e6d478b74242': { name: 'HLN - APS',            rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x6a84a0d1a48b17a46d1553ea8a2be3d3ef227aa3': { name: 'HLN - APS',            rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xe388298dfcc0da8f81582e2c4f7df92b46703a83': { name: 'HLN - APS',            rewardManagers: ['0x02e55904F4bbB4ef6CF036bd203Dd2B0D4B86e16','0x38B542B05198aE2c8A16520B9f8A208b6552B77a'],                             native: false, rflr: false },
+  '0xa6e32137cacb5eff9846b9af8e435abea6a15cc0': { name: 'HLN - APS',            rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── HLN - EUSDT ───────────────────────────────────────────────────────────
+  '0xba01ae7be22c5fe0f87c805c1302a2487547114c': { name: 'HLN - EUSDT',          rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xf6e21ba98ae34fe5fd1b296fadd20251bb801e2':  { name: 'HLN - EUSDT',          rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x5ffd30c3893f9606cfec9c87bff2988860678d17': { name: 'HLN - EUSDT',          rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0x580b3e27294daf58ea6b8b9ac62faefeebe69644': { name: 'HLN - EUSDT',          rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── HLN - EETH ────────────────────────────────────────────────────────────
+  '0xec97b3c78a2d70cf229387a9f2b6f5d226dfa819': { name: 'HLN - EETH',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xcbecf3ee5f1c63f3e0e360622b0fabd926fbb4e1': { name: 'HLN - EETH',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xc41939f37b31bf1f2fcefc1ca89b5bf46a8713d0': { name: 'HLN - EETH',           rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0x279563f6b7162b57b90c9d382f63554056496b3f': { name: 'HLN - EETH',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── HLN - EQNT ────────────────────────────────────────────────────────────
+  '0xed4d5723f0ca93d3fde93b2af6c32e06de61ef57': { name: 'HLN - EQNT',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xc62356aefb31ad6c282e5453798755fc18f97700': { name: 'HLN - EQNT',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xbdd80c82000151f355e523fed0b5fa32a07d12a1': { name: 'HLN - EQNT',           rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0x7bd497d2af21e25f28f57bdd1caf2d453b5a7272': { name: 'HLN - EQNT',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── sFLR - HLN ────────────────────────────────────────────────────────────
+  '0xd752c58d595ab636a52c119febea856f8e2a4daf': { name: 'sFLR - HLN',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x4ee92e94c63e9d0c44aa589c8ed75aae46c252b9': { name: 'sFLR - HLN',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x942a493fe65172e42d276d07a612b678914ea402': { name: 'sFLR - HLN',           rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0xcc2e79709ab4628c95b4a3977c8e19fdbba5275c': { name: 'sFLR - HLN',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── EUSDT - APS ───────────────────────────────────────────────────────────
+  '0xedb5815760cfc9a66dc1ed297ce51e3906521ed9': { name: 'EUSDT - APS',          rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x7b941228ef9930028ac1cde7608b4a1167a3c81d': { name: 'EUSDT - APS',          rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xcf93d54e7fea895375667fa071d5b48c81e76d7d': { name: 'EUSDT - APS',          rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0x4ed21c876ae0dfe4152fcb47fddf600979e4e215': { name: 'EUSDT - APS',          rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── EETH - APS ────────────────────────────────────────────────────────────
+  '0x9d2dd5609735ff34fb42943a65c356b18c7fe09e': { name: 'EETH - APS',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xf2710ae8698b8f558d2674d9de1d56b000f1d6f2': { name: 'EETH - APS',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x71951dac21f1f531c1b0f7f685875c269f7596f9': { name: 'EETH - APS',           rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0xf1ded0635ec9b86d717cd384384e237d99456cb4': { name: 'EETH - APS',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── EQNT - APS ────────────────────────────────────────────────────────────
+  '0xce629b3ea0ccaba57581be1f24553e0471e1b9b7': { name: 'EQNT - APS',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xbf2a33508f938ef4aeacce32a61e187e357c403e': { name: 'EQNT - APS',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xc9e27a759bfe2e518c133e1445b8b4d5db05c824': { name: 'EQNT - APS',           rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0x354ca4925855470aad17fd64c7f859f8e4eafa56': { name: 'EQNT - APS',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── sFLR - APS ────────────────────────────────────────────────────────────
+  '0xd1aa0eb37d6d36fde28477612290f022f51091b8': { name: 'sFLR - APS',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xf8dec7f942f92d59310a7373f431aca12b4835ee': { name: 'sFLR - APS',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x4ddc7854e0d3008d2b85e5ed1529d726711ed05c': { name: 'sFLR - APS',           rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0xe29b7231e99dafba5decdaf8168ba2aacd11a100': { name: 'sFLR - APS',           rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── sFLR - EUSDT ──────────────────────────────────────────────────────────
+  '0x8dedf787e59b3797a80a5fd6711146320bd8e198': { name: 'sFLR - EUSDT',         rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x834fd9992546245d6a67cc76fead1a2ab850d045': { name: 'sFLR - EUSDT',         rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x5d03162f2623d98f21f30dd5024d0e6e243b0e3a': { name: 'sFLR - EUSDT',         rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0x1607844e3df089ecca3f6f8439cb893fbee69f36': { name: 'sFLR - EUSDT',         rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── EUSDT - EETH ──────────────────────────────────────────────────────────
+  '0x084011c4bb22cb752dfd844fbb1a0637d1807f62': { name: 'EUSDT - EETH',         rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xda0cb5787fc3bf46a2796cc0dc85899a806f1910': { name: 'EUSDT - EETH',         rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x27a0b5c401b075679e60414c29e7f37fefbc8335': { name: 'EUSDT - EETH',         rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0x3140095e017c34f7f95f1587646b5a82c8bb1ab9': { name: 'EUSDT - EETH',         rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── EQNT - EUSDT ──────────────────────────────────────────────────────────
+  '0x57f302640e1b76875c8a40269c1d126e12844cad': { name: 'EQNT - EUSDT',         rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x82d089d843d554217988b2edf8b5983219ed01f7': { name: 'EQNT - EUSDT',         rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xebea6ac660313f03ab628c42747635b797337172': { name: 'EQNT - EUSDT',         rewardManagers: ['0x99Cb251D23b333C0Cd6CF72f574F08ECeB4ABf84'],                                                                           native: false, rflr: false },
+  '0xbb53f7c19a20dc57d2900e488f19967d6d4fcfaf': { name: 'EQNT - EUSDT',         rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  // ── WFLR - USDC.E (SG) ────────────────────────────────────────────────────
+  '0x71bfcf1a83a9b5786aa84893bd95edcfc7cc458f': { name: 'WFLR - USDC.E (SG)',   rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0xa882672fb51fe51b082187dd83af133910025d90': { name: 'WFLR - USDC.E (SG)',   rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x164857e59cde0848910dac791650da52db736dc2': { name: 'WFLR - USDC.E (SG)',   rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x619369b93f68bb97dd7e685ba592381f2d5b884d': { name: 'WFLR - USDC.E (SG)',   rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  // ── USDT (SG) - WFLR ──────────────────────────────────────────────────────
+  '0x69a12fd86e2cdd6a5f798d1c35a0e01b6794b6d0': { name: 'USDT (SG) - WFLR',    rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0xf1e90b835dfcee18163f1ee064a73ff9737d8edb': { name: 'USDT (SG) - WFLR',    rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0x4a885ed3ec3f3e657440422e93c15a73edf6a909': { name: 'USDT (SG) - WFLR',    rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  '0xb968c6c15e2990a334b720d55821cff471f31dde': { name: 'USDT (SG) - WFLR',    rewardManagers: [],                                                                                                                        native: true,  rflr: false },
+  // ── USDC.E (SG) - USDT (SG) ───────────────────────────────────────────────
+  '0x6808f7c02ec7e3bee4159c124362f912d115d568': { name: 'USDC.E (SG) - USDT (SG)', rewardManagers: [],                                                                                                                    native: false, rflr: false },
+  '0x9ba3e13e581de917a6e5e0a70037628679d0da3c': { name: 'USDT (SG) - USDC.E (SG)', rewardManagers: [],                                                                                                                    native: false, rflr: false },
+  '0xe31b9c8cd35464cd7c23c48e95ecbad5a78a3deb': { name: 'USDT (SG) - USDC.E (SG)', rewardManagers: [],                                                                                                                    native: false, rflr: false },
+  '0xc3f02dcd3eec0d20eedab27572a2d10486b17061': { name: 'USDT (SG) - USDC.E (SG)', rewardManagers: [],                                                                                                                    native: false, rflr: false },
+  // ── USDC.E (SG) - USDX ────────────────────────────────────────────────────
+  '0x7978455ae7c042c720bb70b65913a66d828ede74': { name: 'USDC.E (SG) - USDX',  rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x94fc6c22dd8f70c7fc9eb7830619e74fed937e4c': { name: 'USDC.E (SG) - USDX',  rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0x130bc3c6ab530a56b7b7dc926a8e33c1e0eca472': { name: 'USDC.E (SG) - USDX',  rewardManagers: [],                                                                                                                        native: false, rflr: false },
+  '0xf6d1b8fcd9d324ab118cba5bcd6040101f75fb8d': { name: 'USDC.E (SG) - USDX',  rewardManagers: [],                                                                                                                        native: false, rflr: false },
+}
+
+// ─── Token Registry ───────────────────────────────────────────────────────────
+
+const TOKEN_REGISTRY = [
+  { ticker: 'WFLR',       address: '0x1D80c49BbBCd1C0911346656B529DF9E5c2F783d', decimals: 18 },
+  { ticker: 'USDT0',      address: '0xe7cd86e13AC4309349F30B3435a9d337750fC82D', decimals: 6  },
+  { ticker: 'sFLR',       address: '0x12e605bc104e93B45e1aD99F9e555f659051c2BB', decimals: 18 },
+  { ticker: 'HLN',        address: '0x140D8d3649Ec605CF69018C627fB44cCC76eC89f', decimals: 18 },
+  { ticker: 'APS',        address: '0xfF56Eb5b1a7FAa972291117E5E9565dA29bc808d', decimals: 18 },
+  { ticker: 'FXRP',       address: '0xAd552A648C74D49E10027AB8a618A3ad4901c5bE', decimals: 6  },
+  { ticker: 'CDP',        address: '0x6Cd3a5Ba46FA254D4d2E3C2B37350ae337E94a0F', decimals: 18 },
+  { ticker: 'stXRP',      address: '0x4C18Ff3C89632c3Dd62E796c0aFA5c07c4c1B2b3', decimals: 6  },
+  { ticker: 'EUSDT',      address: '0x96B41289D90444B8adD57e6F265DB5aE8651DF29', decimals: 6  },
+  { ticker: 'EETH',       address: '0xa76DCDdcE60a442d69Bac7158F3660f50921b122', decimals: 18 },
+  { ticker: 'EQNT',       address: '0x60fDC7B744E886e96Aa0DEf5f69eE440dB9d8c77', decimals: 18 },
+  { ticker: 'USDC.E',     address: '0xFbDa5F676cB37624f28265A144A48B0d6e87d3b6', decimals: 6  },
+  { ticker: 'USDT (SG)',  address: '0x0B38e83B86d491735fEaa0a791F65c2B99535396', decimals: 6  },
+  { ticker: 'USDX',       address: '0x4A771Cc1a39FDd8AA08B8EA51F7Fd412e73B3d2B', decimals: 18 },
+]
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function getActiveRewardManager(pool) {
+  if (!pool?.rewardManagers?.length) return null
+  return pool.rewardManagers[pool.rewardManagers.length - 1]
+}
+
+function findPositionByTokenId(tokenIdStr) {
+  return positions.find(p => p.tokenId.toString() === tokenIdStr) || null
+}
+
+const tokenInfoCache = {}
+
+async function getTokenInfo(address, provider) {
+  const key = address.toLowerCase()
+  if (tokenInfoCache[key]) return tokenInfoCache[key]
+  const reg = TOKEN_REGISTRY.find(t => t.address.toLowerCase() === key)
+  if (reg) { tokenInfoCache[key] = reg; return reg }
+  try {
+    const c = new ethers.Contract(address, ERC20_ABI, provider)
+    const [symbol, decimals] = await Promise.all([c.symbol(), c.decimals()])
+    const info = { ticker: symbol, address, decimals: Number(decimals) }
+    tokenInfoCache[key] = info
+    return info
+  } catch { return { ticker: address.slice(0,6)+'…', address, decimals: 18 } }
+}
+
+function fmt(amount, decimals, sigfigs = 6) {
+  if (amount === 0n) return '0'
+  const d = BigInt(10) ** BigInt(decimals)
+  const whole = amount / d
+  const frac  = amount % d
+  if (frac === 0n) return whole.toString()
+  const fracStr = frac.toString().padStart(decimals, '0').slice(0, sigfigs)
+  return `${whole}.${fracStr}`.replace(/\.?0+$/, '')
+}
+
+function shortAddr(addr) {
+  return addr.slice(0,6) + '…' + addr.slice(-4)
+}
+
+function tickToPrice(tick, dec0, dec1) {
+  // price of token0 in token1 = 1.0001^tick * 10^(dec0-dec1)
+  const raw = Math.pow(1.0001, tick)
+  const adjusted = raw * Math.pow(10, dec0 - dec1)
+  if (adjusted === 0) return '0'
+  if (adjusted >= 1000) return adjusted.toFixed(2)
+  if (adjusted >= 1)    return adjusted.toFixed(4)
+  if (adjusted >= 0.001) return adjusted.toFixed(6)
+  return adjusted.toExponential(3)
+}
+
+// ─── App State ────────────────────────────────────────────────────────────────
+
+let provider = null
+let signer   = null
+let account  = null
+let chainId  = null
+let positionManager = null
+let activeFilter = 'all'
+let positions = []   // array of enriched position objects
+
+// ─── Toast System ─────────────────────────────────────────────────────────────
+
+function toast(title, msg = '', type = 'info') {
+  const icons = { info: 'ℹ', success: '✓', warning: '⚠', error: '✕' }
+  const colors = { info: 'var(--accent2)', success: 'var(--success)', warning: 'var(--warning)', error: 'var(--danger)' }
+  const el = document.createElement('div')
+  el.className = 'toast'
+  el.style.borderColor = 'rgba(255,255,255,0.1)'
+  el.innerHTML = `
+    <span class="toast-icon" style="color:${colors[type]}">${icons[type]}</span>
+    <div class="toast-body">
+      <div class="toast-title">${title}</div>
+      ${msg ? `<div class="toast-msg">${msg}</div>` : ''}
+    </div>
+    <button class="toast-close">×</button>
+  `
+  const container = document.getElementById('toastContainer')
+  container.appendChild(el)
+  el.querySelector('.toast-close').onclick = () => removeToast(el)
+  setTimeout(() => removeToast(el), 4000)
+  return el
+}
+
+function removeToast(el) {
+  if (el.classList.contains('removing')) return
+  el.classList.add('removing')
+  el.addEventListener('animationend', () => el.remove())
+}
+
+// ─── Network Handling ─────────────────────────────────────────────────────────
+
+function updateNetworkBanner() {
+  const banner = document.getElementById('networkBanner')
+  if (account && chainId !== FLARE_CHAIN.chainId) {
+    banner.classList.add('show')
+  } else {
+    banner.classList.remove('show')
+  }
+}
+
+document.getElementById('switchNetworkBtn').onclick = switchToFlare
+
+async function switchToFlare() {
+  try {
+    await window.ethereum.request({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: FLARE_CHAIN.chainIdHex }],
+    })
+  } catch (err) {
+    if (err.code === 4902) {
+      try {
+        await window.ethereum.request({
+          method: 'wallet_addEthereumChain',
+          params: [{
+            chainId: FLARE_CHAIN.chainIdHex,
+            chainName: FLARE_CHAIN.chainName,
+            rpcUrls: [FLARE_CHAIN.rpcUrl, FLARE_CHAIN.rpcFallback],
+            nativeCurrency: FLARE_CHAIN.nativeCurrency,
+            blockExplorerUrls: [FLARE_CHAIN.blockExplorer],
+          }],
+        })
+      } catch (addErr) {
+        toast('Network Error', 'Could not add Flare Mainnet to your wallet.', 'error')
+      }
+    } else {
+      toast('Network Switch Failed', err.message || 'User rejected.', 'error')
+    }
+  }
+}
+
+// ─── Wallet Connect ───────────────────────────────────────────────────────────
+
+async function connectWallet() {
+  if (!window.ethereum) {
+    // MetaMask doesn't inject into file:// pages unless "Allow access to file URLs" is
+    // enabled in chrome://extensions → MetaMask → Details, or the page is served over HTTP.
+    toast('No Wallet Detected',
+      'MetaMask not found. If opening from file://, enable "Allow access to file URLs" in Chrome → Extensions → MetaMask → Details, or serve via a local HTTP server.',
+      'error')
+    return
+  }
+  try {
+    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' })
+    await initWallet(accounts[0])
+    sessionStorage.setItem('connectedWallet', accounts[0])
+  } catch (err) {
+    if (err.code !== 4001) toast('Connection Failed', err.message, 'error')
+  }
+}
+
+async function initWallet(addr) {
+  provider = new ethers.BrowserProvider(window.ethereum)
+  signer   = await provider.getSigner()
+  account  = addr
+  const network = await provider.getNetwork()
+  chainId  = Number(network.chainId)
+
+  positionManager = new ethers.Contract(CONTRACTS.POSITION_MANAGER, POSITION_MANAGER_ABI, provider)
+
+  updateWalletUI()
+  updateNetworkBanner()
+
+  if (chainId === FLARE_CHAIN.chainId) {
+    loadPositions()
+  }
+}
+
+function updateWalletUI() {
+  const btn  = document.getElementById('walletBtn')
+  const dot  = document.getElementById('walletDot')
+  const lbl  = document.getElementById('walletLabel')
+  const fb   = document.getElementById('filterBar')
+  const cp   = document.getElementById('connectPrompt')
+  const pg   = document.getElementById('positionsGrid')
+
+  if (account) {
+    dot.classList.add('online')
+    btn.classList.add('connected')
+    lbl.textContent = shortAddr(account)
+    fb.style.display = 'flex'
+    cp.style.display = 'none'
+    pg.style.display = 'flex'
+  } else {
+    dot.classList.remove('online')
+    btn.classList.remove('connected')
+    lbl.textContent = 'Connect Wallet'
+    fb.style.display = 'none'
+    cp.style.display = 'flex'
+    pg.style.display = 'none'
+  }
+}
+
+// ─── Wallet Events ────────────────────────────────────────────────────────────
+
+if (window.ethereum) {
+  window.ethereum.on('accountsChanged', async (accounts) => {
+    if (accounts.length === 0) {
+      account = null; provider = null; signer = null; positions = []
+      sessionStorage.removeItem('connectedWallet')
+      updateWalletUI()
+      updateNetworkBanner()
+      document.getElementById('positionsGrid').innerHTML = ''
+      document.getElementById('posCount').textContent = ''
+    } else {
+      await initWallet(accounts[0])
+      sessionStorage.setItem('connectedWallet', accounts[0])
+    }
+  })
+
+  window.ethereum.on('chainChanged', async (hexChain) => {
+    chainId = parseInt(hexChain, 16)
+    updateNetworkBanner()
+    if (account) {
+      provider = new ethers.BrowserProvider(window.ethereum)
+      signer   = await provider.getSigner()
+      positionManager = new ethers.Contract(CONTRACTS.POSITION_MANAGER, POSITION_MANAGER_ABI, provider)
+      if (chainId === FLARE_CHAIN.chainId) loadPositions()
+      else {
+        positions = []
+        document.getElementById('positionsGrid').innerHTML = ''
+        document.getElementById('posCount').textContent = ''
+      }
+    }
+  })
+}
+
+// ─── Button wiring ────────────────────────────────────────────────────────────
+
+document.getElementById('walletBtn').onclick  = connectWallet
+document.getElementById('connectBtn').onclick = connectWallet
+
+// Filter chips
+document.querySelectorAll('.chip').forEach(chip => {
+  chip.onclick = () => {
+    document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'))
+    chip.classList.add('active')
+    activeFilter = chip.dataset.filter
+    applyFilter()
+  }
+})
+
+function applyFilter() {
+  const cards = document.querySelectorAll('.pos-card')
+  let visible = 0
+  cards.forEach(card => {
+    const isActive = card.dataset.active === 'true'
+    let show = true
+    if (activeFilter === 'active'   && !isActive) show = false
+    if (activeFilter === 'inactive' &&  isActive) show = false
+    card.style.display = show ? '' : 'none'
+    if (show) visible++
+  })
+  const total = positions.length
+  document.getElementById('posCount').textContent =
+    `${visible} of ${total} position${total !== 1 ? 's' : ''}`
+}
+
+// ─── Load Positions ───────────────────────────────────────────────────────────
+
+async function loadPositions() {
+  const grid = document.getElementById('positionsGrid')
+  grid.innerHTML = ''
+  positions = []
+
+  // Show skeletons
+  for (let i = 0; i < 3; i++) grid.appendChild(makeSkeletonCard())
+
+  try {
+    const balance = await positionManager.balanceOf(account)
+    const count = Number(balance)
+
+    if (count === 0) {
+      grid.innerHTML = `<div class="empty-state"><div class="icon">◎</div><p>No LP positions found for this wallet.</p></div>`
+      document.getElementById('posCount').textContent = '0 positions'
+      return
+    }
+
+    // Fetch all token IDs in parallel
+    const idxArr = Array.from({ length: count }, (_, i) => i)
+    const tokenIds = await Promise.all(
+      idxArr.map(i => positionManager.tokenOfOwnerByIndex(account, i))
+    )
+
+    // Fetch all position data in parallel
+    const rawPositions = await Promise.all(
+      tokenIds.map(id => positionManager.positions(id))
+    )
+
+    // Resolve token info + pool info for each position
+    const v3Factory = new ethers.Contract(CONTRACTS.V3_FACTORY, V3_FACTORY_ABI, provider)
+    const enriched = await Promise.all(
+      tokenIds.map(async (tokenId, i) => {
+        const p = rawPositions[i]
+        const [token0Info, token1Info] = await Promise.all([
+          getTokenInfo(p.token0, provider),
+          getTokenInfo(p.token1, provider),
+        ])
+        // Fetch pool address from factory, then look up reward metadata
+        let currentTick = null, poolAddress = null, pool = null
+        try {
+          poolAddress = await v3Factory.getPool(p.token0, p.token1, p.fee)
+          if (poolAddress && poolAddress !== ethers.ZeroAddress) {
+            pool = REWARD_REGISTRY[poolAddress.toLowerCase()] || null
+            const poolContract = new ethers.Contract(poolAddress, V3_POOL_ABI, provider)
+            const slot0 = await poolContract.slot0()
+            currentTick = Number(slot0.tick)
+          }
+        } catch { /* leave null */ }
+
+        const activeRM = getActiveRewardManager(pool)
+        const isNative = pool?.native === true
+        const hasRflr  = pool?.rflr  === true
+
+        const tickLower   = Number(p.tickLower)
+        const tickUpper   = Number(p.tickUpper)
+        const liquidity   = p.liquidity
+        const isInRange   = currentTick !== null
+          ? (currentTick >= tickLower && currentTick < tickUpper)
+          : null
+        const isActive    = liquidity > 0n && isInRange === true
+
+        // Price display
+        const dec0 = token0Info.decimals
+        const dec1 = token1Info.decimals
+        const priceLower   = tickToPrice(tickLower, dec0, dec1)
+        const priceUpper   = tickToPrice(tickUpper, dec0, dec1)
+        const priceCurrent = currentTick !== null ? tickToPrice(currentTick, dec0, dec1) : null
+
+        return {
+          tokenId, pool, poolAddress,
+          token0: p.token0, token1: p.token1,
+          token0Info, token1Info,
+          fee: Number(p.fee),
+          tickLower, tickUpper, currentTick,
+          liquidity,
+          tokensOwed0: p.tokensOwed0,
+          tokensOwed1: p.tokensOwed1,
+          feeGrowthInside0LastX128: p.feeGrowthInside0LastX128,
+          feeGrowthInside1LastX128: p.feeGrowthInside1LastX128,
+          isNative, hasRflr, activeRM,
+          isInRange, isActive,
+          priceLower, priceUpper, priceCurrent,
+          // rewards (filled by Phase 3)
+          hasFees: p.tokensOwed0 > 0n || p.tokensOwed1 > 0n,
+          hasIncentives: false, incentiveAmount: 0n, incentiveToken: null,
+          hasDelegation: false, delegationAmount: 0n,
+          hasMonthly: false, monthlyAmount: 0n,
+          isBurnable: false,
+          rewardsLoaded: false,
+        }
+      })
+    )
+
+    positions = enriched
+    grid.innerHTML = ''
+    enriched.forEach(pos => grid.appendChild(renderCard(pos)))
+    applyFilter()
+
+    // Phase 3: load rewards in parallel
+    await Promise.all(enriched.map(pos => loadRewards(pos)))
+
+  } catch (err) {
+    console.error(err)
+    grid.innerHTML = `<div class="empty-state"><div class="icon">✕</div><p>Error loading positions: ${err.message}</p></div>`
+    toast('Load Failed', err.message, 'error')
+  }
+}
+
+// ─── Skeleton Card ────────────────────────────────────────────────────────────
+
+function makeSkeletonCard() {
+  const card = document.createElement('div')
+  card.className = 'pos-card'
+  card.innerHTML = `
+    <div class="pos-card-header">
+      <div class="skeleton" style="width:52px;height:28px;border-radius:14px"></div>
+      <div style="flex:1;display:flex;flex-direction:column;gap:6px">
+        <div class="skeleton" style="width:140px;height:14px"></div>
+        <div class="skeleton" style="width:80px;height:11px"></div>
+      </div>
+      <div class="skeleton" style="width:60px;height:22px;border-radius:11px"></div>
+    </div>
+    <div class="pos-card-body">
+      <div class="skeleton" style="width:100%;height:36px;border-radius:10px;margin-bottom:8px"></div>
+      <div class="skeleton" style="width:100%;height:36px;border-radius:10px"></div>
+    </div>
+  `
+  return card
+}
+
+// ─── Render Position Card ─────────────────────────────────────────────────────
+
+function renderCard(pos) {
+  const card = document.createElement('div')
+  card.className = 'pos-card' + (pos.isActive ? '' : ' inactive')
+  card.dataset.tokenId = pos.tokenId.toString()
+  card.dataset.active  = pos.isActive ? 'true' : 'false'
+
+  const feeLbl     = FEE_TIER_LABELS[pos.fee] || `${pos.fee / 10000}%`
+  const poolName   = pos.pool?.name || `${pos.token0Info.ticker} / ${pos.token1Info.ticker}`
+  const statusCls  = pos.isActive ? 'active' : 'inactive'
+  const statusTxt  = pos.isActive ? 'In Range' : (pos.liquidity === 0n ? 'No Liquidity' : 'Out of Range')
+
+  const t0 = pos.token0Info.ticker
+  const t1 = pos.token1Info.ticker
+
+  // Tick range row
+  const rangeHtml = `
+    <div class="tick-range">
+      <span class="range-vals">
+        <span>${pos.priceLower}</span>
+        <span class="arrow">→</span>
+        <span>${pos.priceUpper}</span>
+      </span>
+      <span style="color:var(--muted);font-size:11px">${t1}/${t0}</span>
+      ${pos.priceCurrent !== null ? `<span class="${pos.isInRange ? 'current-tag' : 'out-tag'}">${pos.isInRange ? '✓ current' : '✗ out'} ${pos.priceCurrent}</span>` : ''}
+    </div>
+  `
+
+  // Reward rows placeholder (updated after reward load)
+  const rewardRowsId = `rewards-${pos.tokenId}`
+  const actionsId    = `actions-${pos.tokenId}`
+
+  card.innerHTML = `
+    <div class="pos-card-header">
+      <div class="pos-token-pair">
+        <div class="token-badges">
+          <div class="token-badge">${t0.slice(0,3)}</div>
+          <div class="token-badge">${t1.slice(0,3)}</div>
+        </div>
+        <span class="pair-name">${poolName}</span>
+        <span class="pair-fee">${feeLbl}</span>
+      </div>
+      <span class="pos-id" style="color:var(--muted)">#${pos.tokenId}</span>
+      <span class="status-badge ${statusCls}">
+        <span class="status-dot"></span>${statusTxt}
+      </span>
+    </div>
+    <div class="pos-card-body">
+      ${rangeHtml}
+      <div class="reward-rows" id="${rewardRowsId}">
+        ${rewardSkeletonRows()}
+      </div>
+    </div>
+    <div class="pos-card-actions" id="${actionsId}">
+      <div class="spinner" style="width:14px;height:14px;border-width:1.5px"></div>
+      <span style="font-size:12px;color:var(--muted)">Loading rewards…</span>
+    </div>
+  `
+
+  // Pool exists on-chain but not in REWARD_REGISTRY — no reward metadata available
+  if (pos.poolAddress && !pos.pool) {
+    const body = card.querySelector('.pos-card-body')
+    const warn = document.createElement('div')
+    warn.style.cssText = 'font-size:12px;color:var(--muted);margin-bottom:10px'
+    warn.textContent = 'Reward metadata unavailable for this pool'
+    body.insertBefore(warn, body.firstChild)
+  }
+
+  return card
+}
+
+function rewardSkeletonRows() {
+  return Array(2).fill(0).map(() =>
+    `<div class="reward-row"><div class="skeleton" style="width:100%;height:20px"></div></div>`
+  ).join('')
+}
+
+// ─── Load Rewards (Phase 3) ───────────────────────────────────────────────────
+
+async function loadRewards(pos) {
+  const tokenId = pos.tokenId
+  const id      = tokenId.toString()
+
+  try {
+    // For active positions fee growth math would be more accurate, but tokensOwed is a safe minimum
+    // and avoids the full feeGrowthGlobal + tick data recalculation.
+    pos.hasFees = pos.tokensOwed0 > 0n || pos.tokensOwed1 > 0n
+
+    const tasks = []
+
+    if (pos.activeRM) {
+      tasks.push((async () => {
+        try {
+          const rm = new ethers.Contract(pos.activeRM, REWARD_MANAGER_ABI, provider)
+          const [unclaimed, rewardToken] = await Promise.all([
+            rm.getUnclaimed([tokenId], INCENTIVE_EPOCHS_CHECK),
+            rm.rewardToken(),
+          ])
+          pos.incentiveAmount = unclaimed
+          pos.hasIncentives   = unclaimed > 0n
+          pos.incentiveToken  = rewardToken
+          if (pos.hasIncentives) {
+            pos.incentiveTokenInfo = await getTokenInfo(rewardToken, provider)
+          }
+        } catch { /* skip */ }
+      })())
+    }
+
+    if (pos.isNative) {
+      tasks.push((async () => {
+        try {
+          const ftso = new ethers.Contract(CONTRACTS.FTSO_REWARD_REDISTRIBUTOR, FTSO_MONTHLY_ABI, provider)
+          const unclaimed = await ftso.getUnclaimed([tokenId])
+          pos.delegationAmount = unclaimed
+          pos.hasDelegation    = unclaimed > 0n
+        } catch { /* skip */ }
+      })())
+    }
+
+    if (pos.isNative && chainId === FLARE_CHAIN.chainId) {
+      tasks.push((async () => {
+        try {
+          const monthly = new ethers.Contract(CONTRACTS.MONTHLY_REWARD_MANAGER, FTSO_MONTHLY_ABI, provider)
+          const unclaimed = await monthly.getUnclaimed([tokenId])
+          pos.monthlyAmount = unclaimed
+          pos.hasMonthly    = unclaimed > 0n
+        } catch { /* skip */ }
+      })())
+    }
+
+    await Promise.all(tasks)
+
+    pos.isBurnable = (
+      pos.liquidity === 0n &&
+      !pos.hasFees &&
+      !pos.hasIncentives &&
+      !pos.hasDelegation &&
+      !pos.hasMonthly
+    )
+    pos.rewardsLoaded = true
+
+  } catch (err) {
+    console.error('loadRewards error', id, err)
+  }
+
+  updateCardRewards(pos)
+}
+
+function updateCardRewards(pos) {
+  const id = pos.tokenId.toString()
+  const rowsEl    = document.getElementById(`rewards-${id}`)
+  const actionsEl = document.getElementById(`actions-${id}`)
+  if (!rowsEl || !actionsEl) return
+
+  const t0 = pos.token0Info
+  const t1 = pos.token1Info
+
+  const rows = []
+
+  // Fees row
+  const fee0 = fmt(pos.tokensOwed0, t0.decimals)
+  const fee1 = fmt(pos.tokensOwed1, t1.decimals)
+  const feeStr = pos.hasFees
+    ? `${fee0} ${t0.ticker} + ${fee1} ${t1.ticker}`
+    : `0 ${t0.ticker} + 0 ${t1.ticker}`
+  rows.push(rewardRow('Swap Fees', feeStr, pos.hasFees))
+
+  // APS Incentives row
+  if (pos.activeRM) {
+    const itInfo = pos.incentiveTokenInfo || { ticker: 'APS', decimals: 18 }
+    const iStr = pos.hasIncentives ? `${fmt(pos.incentiveAmount, itInfo.decimals)} ${itInfo.ticker}` : `0 ${itInfo.ticker}`
+    rows.push(rewardRow('APS Incentives', iStr, pos.hasIncentives))
+  }
+
+  // FTSO Delegation
+  if (pos.isNative) {
+    const dStr = pos.hasDelegation ? `${fmt(pos.delegationAmount, 18)} FLR` : '0 FLR'
+    rows.push(rewardRow('FTSO Delegation', dStr, pos.hasDelegation))
+
+    const mStr = pos.hasMonthly ? `${fmt(pos.monthlyAmount, 18)} FLR` : '0 FLR'
+    rows.push(rewardRow('FlareDrops', mStr, pos.hasMonthly))
+  }
+
+  // rFLR info row
+  if (pos.hasRflr) {
+    rows.push(`
+      <div class="reward-row rflr-row">
+        <div class="reward-row-label">
+          <span class="dot"></span>rFLR (display only)
+        </div>
+        <a class="rflr-link" href="${RFLR_PORTAL_URL}" target="_blank" rel="noopener">portal.flare.network ↗</a>
+      </div>
+    `)
+  }
+
+  rowsEl.innerHTML = rows.join('')
+
+  // Actions
+  const hasAny = pos.hasFees || pos.hasIncentives || pos.hasDelegation || pos.hasMonthly
+  let actionsHtml = ''
+
+  if (hasAny) {
+    actionsHtml = `<button class="btn btn-accent btn-sm" onclick="openClaimModal('${id}')">Claim All</button>`
+    if (pos.isBurnable) actionsHtml += `<button class="btn btn-danger btn-sm" onclick="openBurnModal('${id}')">Burn</button>`
+  } else if (pos.isBurnable) {
+    actionsHtml = `<button class="btn btn-danger btn-sm" onclick="openBurnModal('${id}')">Burn</button>`
+  } else {
+    actionsHtml = `<span style="font-size:12px;color:var(--muted)">No claimable rewards</span>`
+  }
+
+  actionsEl.innerHTML = actionsHtml
+}
+
+function rewardRow(label, amount, has) {
+  return `
+    <div class="reward-row">
+      <div class="reward-row-label">
+        <span class="dot ${has ? 'has' : ''}"></span>${label}
+      </div>
+      <span class="reward-row-amount ${has ? '' : 'zero'}">${amount}</span>
+    </div>
+  `
+}
+
+// ─── Claim Modal ──────────────────────────────────────────────────────────────
+
+let claimingPos = null
+
+function openClaimModal(tokenIdStr) {
+  const pos = findPositionByTokenId(tokenIdStr)
+  if (!pos) return
+  claimingPos = pos
+
+  const t0 = pos.token0Info
+  const t1 = pos.token1Info
+  const poolName = pos.pool?.name || `${t0.ticker} / ${t1.ticker}`
+
+  document.getElementById('claimModalSubtitle').textContent = `Position #${tokenIdStr} — ${poolName}`
+
+  const rows = []
+
+  if (pos.hasFees) {
+    rows.push(modalRow('Swap Fees', `${fmt(pos.tokensOwed0, t0.decimals)} ${t0.ticker} + ${fmt(pos.tokensOwed1, t1.decimals)} ${t1.ticker}`))
+  }
+  if (pos.hasIncentives) {
+    const it = pos.incentiveTokenInfo || { ticker: 'APS', decimals: 18 }
+    rows.push(modalRow('APS Incentives', `${fmt(pos.incentiveAmount, it.decimals)} ${it.ticker}`))
+  }
+  if (pos.hasDelegation) {
+    rows.push(modalRow('FTSO Delegation', `${fmt(pos.delegationAmount, 18)} FLR`))
+  }
+  if (pos.hasMonthly) {
+    rows.push(modalRow('FlareDrops (Monthly)', `${fmt(pos.monthlyAmount, 18)} FLR`))
+  }
+  if (pos.hasRflr) {
+    rows.push(`
+      <div class="modal-row">
+        <span class="modal-row-label">rFLR (pending)</span>
+        <a href="${RFLR_PORTAL_URL}" target="_blank" rel="noopener" style="font-size:12px">portal.flare.network ↗</a>
+      </div>
+    `)
+  }
+
+  document.getElementById('claimModalBody').innerHTML = `
+    <div class="modal-section">
+      <div class="modal-section-label">Claimable Rewards</div>
+      ${rows.join('')}
+    </div>
+    <div class="tx-status" id="claimTxStatus" style="display:none"></div>
+  `
+
+  document.getElementById('claimModalConfirm').disabled = false
+  document.getElementById('claimModalConfirm').textContent = 'Claim All'
+  document.getElementById('claimModalCancel').textContent = 'Cancel'
+
+  showModal('claimModal')
+}
+
+function modalRow(label, value) {
+  return `
+    <div class="modal-row">
+      <span class="modal-row-label">${label}</span>
+      <span class="modal-row-value">${value}</span>
+    </div>
+  `
+}
+
+document.getElementById('claimModalCancel').onclick = () => {
+  if (!claimingPos?._claiming) hideModal('claimModal')
+}
+
+document.getElementById('claimModalConfirm').onclick = async () => {
+  if (!claimingPos) return
+  await executeClaim(claimingPos)
+}
+
+async function executeClaim(pos) {
+  const confirmBtn = document.getElementById('claimModalConfirm')
+  const cancelBtn  = document.getElementById('claimModalCancel')
+  const statusDiv  = document.getElementById('claimTxStatus')
+
+  pos._claiming = true
+  confirmBtn.disabled = true
+  confirmBtn.textContent = 'Claiming…'
+  cancelBtn.textContent  = 'Close'
+  statusDiv.style.display = 'block'
+
+  const steps = []
+  if (pos.hasFees)       steps.push({ key: 'fees',       label: 'Collect swap fees' })
+  if (pos.hasIncentives) steps.push({ key: 'incentives', label: 'Claim APS incentives' })
+  if (pos.hasDelegation) steps.push({ key: 'delegation', label: 'Claim FTSO delegation' })
+  if (pos.hasMonthly)    steps.push({ key: 'monthly',    label: 'Claim FlareDrops' })
+
+  // Render steps
+  statusDiv.innerHTML = steps.map((st, i) =>
+    `<div class="tx-step" id="step-${i}">
+       <span class="tx-step-icon">○</span>
+       <span class="tx-step-label">${st.label}</span>
+       <span class="tx-step-state pending" id="step-state-${i}">pending</span>
+     </div>`
+  ).join('')
+
+  const setStep = (i, icon, stateClass, stateText) => {
+    const el = document.getElementById(`step-${i}`)
+    if (!el) return
+    el.querySelector('.tx-step-icon').textContent = icon
+    const stEl = document.getElementById(`step-state-${i}`)
+    stEl.className = `tx-step-state ${stateClass}`
+    stEl.textContent = stateText
+  }
+
+  const recipient = account
+
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i]
+    setStep(i, '…', 'sending', 'sending…')
+    try {
+      let tx
+      if (st.key === 'fees') {
+        const pm = positionManager.connect(signer)
+        tx = await pm.collect({
+          tokenId: pos.tokenId,
+          recipient,
+          amount0Max: MAX_UINT128,
+          amount1Max: MAX_UINT128,
+        })
+      } else if (st.key === 'incentives') {
+        const rm = new ethers.Contract(pos.activeRM, REWARD_MANAGER_ABI, signer)
+        let gasEst
+        try {
+          gasEst = await rm.claim.estimateGas([pos.tokenId], INCENTIVE_EPOCHS_CLAIM, recipient)
+          gasEst = gasEst * 2n
+          if (gasEst > INCENTIVE_GAS_CAP) gasEst = INCENTIVE_GAS_CAP
+        } catch { gasEst = INCENTIVE_GAS_CAP }
+        tx = await rm.claim([pos.tokenId], INCENTIVE_EPOCHS_CLAIM, recipient, { gasLimit: gasEst })
+      } else if (st.key === 'delegation') {
+        const ftso = new ethers.Contract(CONTRACTS.FTSO_REWARD_REDISTRIBUTOR, FTSO_MONTHLY_ABI, signer)
+        tx = await ftso.claim([pos.tokenId], recipient)
+      } else if (st.key === 'monthly') {
+        const monthly = new ethers.Contract(CONTRACTS.MONTHLY_REWARD_MANAGER, FTSO_MONTHLY_ABI, signer)
+        tx = await monthly.claim([pos.tokenId], recipient)
+      }
+      await tx.wait()
+      const shortHash = tx.hash.slice(0,10) + '…'
+      setStep(i, '✓', 'done', `done · ${shortHash}`)
+      toast('Transaction Confirmed', `${st.label} · <a href="${EXPLORER_BASE}/tx/${tx.hash}" target="_blank">view ↗</a>`, 'success')
+    } catch (err) {
+      console.error(st.key, err)
+      setStep(i, '✕', 'failed', 'failed')
+      toast(`${st.label} failed`, err?.reason || err?.message || 'Unknown error', 'error')
+    }
+  }
+
+  pos._claiming = false
+  confirmBtn.disabled = false
+  confirmBtn.textContent = 'Done'
+
+  // Re-fetch position
+  await refreshPosition(pos)
+  toast('Rewards updated', `Position #${pos.tokenId} refreshed.`, 'info')
+}
+
+// ─── Burn Modal ───────────────────────────────────────────────────────────────
+
+let burningPos = null
+
+function openBurnModal(tokenIdStr) {
+  const pos = findPositionByTokenId(tokenIdStr)
+  if (!pos) return
+  burningPos = pos
+
+  const poolName = pos.pool?.name || `${pos.token0Info.ticker} / ${pos.token1Info.ticker}`
+  document.getElementById('burnModalSubtitle').textContent = `Position #${tokenIdStr} — ${poolName}`
+  document.getElementById('burnModalBody').innerHTML = `
+    <div class="modal-section">
+      <div class="modal-section-label">Position Details</div>
+      ${modalRow('Token ID', `#${tokenIdStr}`)}
+      ${modalRow('Liquidity', pos.liquidity === 0n ? '0 (empty)' : pos.liquidity.toString())}
+      ${modalRow('Fees Owed', (pos.tokensOwed0 === 0n && pos.tokensOwed1 === 0n) ? 'None' : 'Present')}
+    </div>
+  `
+  document.getElementById('burnModalConfirm').disabled = false
+  document.getElementById('burnModalConfirm').textContent = 'Burn Position'
+  document.getElementById('burnModalCancel').textContent = 'Cancel'
+
+  showModal('burnModal')
+}
+
+document.getElementById('burnModalCancel').onclick = () => hideModal('burnModal')
+
+document.getElementById('burnModalConfirm').onclick = async () => {
+  if (!burningPos) return
+  await executeBurn(burningPos)
+}
+
+async function executeBurn(pos) {
+  const confirmBtn = document.getElementById('burnModalConfirm')
+  const cancelBtn  = document.getElementById('burnModalCancel')
+
+  confirmBtn.disabled = true
+  confirmBtn.textContent = 'Burning…'
+  cancelBtn.disabled = true
+
+  try {
+    // Pre-flight re-check
+    const fresh = await positionManager.positions(pos.tokenId)
+    if (fresh.liquidity > 0n || fresh.tokensOwed0 > 0n || fresh.tokensOwed1 > 0n) {
+      toast('Cannot Burn', 'Position still has liquidity or uncollected fees.', 'error')
+      confirmBtn.disabled = false
+      confirmBtn.textContent = 'Burn Position'
+      cancelBtn.disabled = false
+      return
+    }
+
+    const pm = positionManager.connect(signer)
+    const tx = await pm.burn(pos.tokenId)
+    await tx.wait()
+
+    hideModal('burnModal')
+    toast('Position Burned', `#${pos.tokenId} destroyed · <a href="${EXPLORER_BASE}/tx/${tx.hash}" target="_blank">view ↗</a>`, 'success')
+
+    // Remove card from DOM
+    const card = document.querySelector(`.pos-card[data-token-id="${pos.tokenId}"]`)
+    if (card) card.remove()
+
+    // Remove from positions array
+    positions = positions.filter(p => p.tokenId !== pos.tokenId)
+    applyFilter()
+
+  } catch (err) {
+    console.error(err)
+    toast('Burn Failed', err?.reason || err?.message || 'Unknown error', 'error')
+    confirmBtn.disabled = false
+    confirmBtn.textContent = 'Burn Position'
+    cancelBtn.disabled = false
+  }
+}
+
+// ─── Refresh Position ─────────────────────────────────────────────────────────
+
+async function refreshPosition(pos) {
+  try {
+    const fresh = await positionManager.positions(pos.tokenId)
+    pos.tokensOwed0 = fresh.tokensOwed0
+    pos.tokensOwed1 = fresh.tokensOwed1
+    pos.liquidity   = fresh.liquidity
+    pos.hasFees     = fresh.tokensOwed0 > 0n || fresh.tokensOwed1 > 0n
+    pos.hasIncentives = false
+    pos.hasDelegation = false
+    pos.hasMonthly    = false
+    pos.incentiveAmount = 0n
+    pos.delegationAmount = 0n
+    pos.monthlyAmount   = 0n
+    await loadRewards(pos)
+  } catch (err) {
+    console.error('refreshPosition', err)
+  }
+}
+
+// ─── Modal Helpers ────────────────────────────────────────────────────────────
+
+function showModal(id) { document.getElementById(id).classList.add('show') }
+function hideModal(id) { document.getElementById(id).classList.remove('show') }
+
+// Close on overlay click
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', e => {
+    if (e.target === overlay) {
+      const pos = claimingPos || burningPos
+      if (!pos?._claiming) overlay.classList.remove('show')
+    }
+  })
+})
+
+// ─── Session Restore ──────────────────────────────────────────────────────────
+
+;(async () => {
+  const saved = sessionStorage.getItem('connectedWallet')
+  if (saved && window.ethereum) {
+    try {
+      const accounts = await window.ethereum.request({ method: 'eth_accounts' })
+      if (accounts.length > 0) await initWallet(accounts[0])
+    } catch { /* ignore */ }
+  }
+})()
+</script>
+</body>
+</html>
